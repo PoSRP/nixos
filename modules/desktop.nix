@@ -230,6 +230,8 @@
     thunderbird
     transmission_4-gtk
     usbutils
+    unzip
+    zip
     ventoy-full
     nfs-utils
     rsync
