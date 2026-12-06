@@ -8,9 +8,11 @@
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    nix-flatpak.url = "github:gmodena/nix-flatpak";
   };
 
-  outputs = { self, nixpkgs, home-manager, ... }:
+  outputs = { self, nixpkgs, home-manager, nix-flatpak, ... }:
     let
       system = "x86_64-linux";
       username = "sr";
@@ -31,6 +33,7 @@
           ./hosts/qemu-desktop/configuration.nix
           home-manager.nixosModules.home-manager
           homeManagerModule
+          nix-flatpak.nixosModules.nix-flatpak
         ];
       };
 
@@ -40,6 +43,7 @@
           ./hosts/thinkpad-w540/configuration.nix
           home-manager.nixosModules.home-manager
           homeManagerModule
+          nix-flatpak.nixosModules.nix-flatpak
         ];
       };
 
@@ -49,6 +53,7 @@
           ./hosts/thinkpad-x13-gen1/configuration.nix
           home-manager.nixosModules.home-manager
           homeManagerModule
+          nix-flatpak.nixosModules.nix-flatpak
         ];
       };
 

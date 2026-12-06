@@ -33,6 +33,9 @@
   };
 
   services.flatpak.enable = true;
+  services.flatpak.packages = [
+    "com.usebottles.bottles"
+  ];
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
@@ -146,7 +149,6 @@
     baobab
     blueman
     bmon
-    bottles
     brightnessctl
     boost188
     btop
