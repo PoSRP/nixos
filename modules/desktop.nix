@@ -242,8 +242,12 @@
     wl-clipboard
     where-is-my-sddm-theme
     tree
-    python3
-    python3Packages.tkinter
+    (python3.withPackages (ps: with ps; [
+      tkinter
+      pyside6
+      scipy
+      shapely
+    ]))
     clang-tools
     cmake
     gnumake
