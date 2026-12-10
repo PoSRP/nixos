@@ -17,6 +17,10 @@
       system = "x86_64-linux";
       username = "sr";
 
+      overlay = final: prev: {
+        jlcone = final.callPackage ./pkgs/jlcone {};
+      };
+
       homeManagerModule = {
         home-manager.useGlobalPkgs = true;
         home-manager.useUserPackages = true;
@@ -26,7 +30,10 @@
       };
 
       specialArgs = { inherit username; };
+
+      overlayModule = { nixpkgs.overlays = [ overlay ]; };
     in {
+
       nixosConfigurations.qemu-desktop = nixpkgs.lib.nixosSystem {
         inherit system specialArgs;
         modules = [
@@ -34,6 +41,7 @@
           home-manager.nixosModules.home-manager
           homeManagerModule
           nix-flatpak.nixosModules.nix-flatpak
+          overlayModule
         ];
       };
 
@@ -44,6 +52,7 @@
           home-manager.nixosModules.home-manager
           homeManagerModule
           nix-flatpak.nixosModules.nix-flatpak
+          overlayModule
         ];
       };
 
@@ -54,6 +63,7 @@
           home-manager.nixosModules.home-manager
           homeManagerModule
           nix-flatpak.nixosModules.nix-flatpak
+          overlayModule
         ];
       };
 

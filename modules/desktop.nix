@@ -175,6 +175,7 @@
     hyprshot
     inetutils
     jellyfin-media-player
+    jlcone
     jq
     jre
     kdePackages.ark
