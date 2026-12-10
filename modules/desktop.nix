@@ -4,7 +4,7 @@
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   nixpkgs.config.allowUnfree = true;
-  nixpkgs.config.permittedInsecurePackages = [ "ventoy-1.1.12" ];
+  nixpkgs.config.permittedInsecurePackages = [ "ventoy-1.1.18" ];
 
   programs.steam.enable = true;
 
