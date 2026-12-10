@@ -174,6 +174,7 @@
     hyprpaper
     hyprshot
     inetutils
+    component-inventory-ui
     jellyfin-media-player
     jlcone
     jq

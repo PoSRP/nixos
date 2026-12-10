@@ -10,15 +10,21 @@
     };
 
     nix-flatpak.url = "github:gmodena/nix-flatpak";
+
+    component-inventory-ui = {
+      url = "github:PoSRP/component-inventory-ui";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, home-manager, nix-flatpak, ... }:
+  outputs = { self, nixpkgs, home-manager, nix-flatpak, component-inventory-ui, ... }:
     let
       system = "x86_64-linux";
       username = "sr";
 
       overlay = final: prev: {
         jlcone = final.callPackage ./pkgs/jlcone {};
+        component-inventory-ui = component-inventory-ui.packages.${system}.default;
       };
 
       homeManagerModule = {
