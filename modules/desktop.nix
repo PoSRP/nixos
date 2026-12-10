@@ -216,17 +216,15 @@
     stm32cubemx
     sublime-merge
     system-config-printer
-    (texlive.combine {
-      inherit (texlive)
-        scheme-medium
-        enumitem
-        lipsum
-        fontawesome5
-        fontaxes
-        libertinus
-        libertinus-fonts
-        libertinus-type1;
-    })
+    (texliveSmall.withPackages (ps: with ps; [
+      enumitem
+      lipsum
+      fontawesome5
+      fontaxes
+      libertinus
+      libertinus-fonts
+      libertinus-type1
+    ]))
     texstudio
     thunderbird
     transmission_4-gtk
