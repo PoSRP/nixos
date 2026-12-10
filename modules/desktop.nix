@@ -244,6 +244,9 @@
     tree
     python3
     python3Packages.tkinter
+    python3Packages.pyside6
+    python3Packages.scipy
+    python3Packages.shapely
     clang-tools
     cmake
     gnumake
