@@ -59,7 +59,7 @@
 
   xdg.configFile."Thunar/thunarrc".text = ''
     [Configuration]
-    DefaultView=ThunarDetailsView
+    LastView=ThunarDetailsView
   '';
 
   xdg.configFile."gtk-3.0/bookmarks".text = ''
