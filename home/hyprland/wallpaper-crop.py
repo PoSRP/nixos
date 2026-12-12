@@ -238,9 +238,9 @@ class CropView(QWidget):
 
         if key in (Qt.Key_Return, Qt.Key_Enter):
             self._accept(); return
-        if key == Qt.Key_Q or key == Qt.Key_Period:
+        if key in (Qt.Key_Period, Qt.Key_N, Qt.Key_Space):
             self._advance(); return
-        if key == Qt.Key_Comma:
+        if key in (Qt.Key_Comma, Qt.Key_P, Qt.Key_Backspace):
             self._back(); return
         if key == Qt.Key_Escape:
             self.close(); return
