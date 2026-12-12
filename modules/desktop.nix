@@ -271,4 +271,31 @@
 
   services.gvfs.enable = true;
   services.udisks2.enable = true;
+
+  # gvfs 1.62.0 removed the separate gvfs-fuse.service and internalises the
+  # FUSE spawn inside gvfsd, but that internal path creates both ~/.gvfs
+  # (legacy) and $XDG_RUNTIME_DIR/gvfs, with the legacy mount dying immediately
+  # and leaving a broken FUSE entry that Thunar errors on.
+  # Recreate the pre-1.62.0 behaviour: tell gvfsd not to manage FUSE itself,
+  # and run gvfsd-fuse as an explicit service with only the XDG path.
+  systemd.user.units."gvfs-daemon.service".text = ''
+    [Service]
+    ExecStart=
+    ExecStart=${pkgs.gvfs}/libexec/gvfsd --no-fuse
+  '';
+
+  systemd.user.services.gvfs-fuse = {
+    description = "Virtual filesystem service - FUSE daemon";
+    unitConfig = {
+      Requisite = "gvfs-daemon.service";
+      After = "gvfs-daemon.service";
+      PartOf = "gvfs-daemon.service";
+    };
+    serviceConfig = {
+      Type = "simple";
+      ExecStart = "${pkgs.gvfs}/libexec/gvfsd-fuse %t/gvfs -f";
+      Slice = "session.slice";
+    };
+    wantedBy = [ "graphical-session.target" ];
+  };
 }
