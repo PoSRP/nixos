@@ -84,6 +84,8 @@ in
 
         # DNS over HTTPS - mode 2 = increased protection
         "network.trr.mode" = 2;
+
+        # Toolbar layout - serialised JSON snapshot of the nav-bar arrangement
         "browser.uiCustomization.state" = builtins.toJSON {
           placements = {
             "nav-bar" = [
@@ -137,6 +139,8 @@ in
       };
     };
 
+    # Policies are enforced by Firefox's enterprise policy engine and cannot
+    # be overridden by the user via about:config or the UI.
     policies = {
       SearchEngines.Default = "DuckDuckGo";
       DisableTelemetry      = true;
