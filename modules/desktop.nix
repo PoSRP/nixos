@@ -181,6 +181,7 @@
     jre
     kdePackages.ark
     kdePackages.breeze
+    kdePackages.kdialog
     kdePackages.plasma-integration
     thunar
     thunar-archive-plugin

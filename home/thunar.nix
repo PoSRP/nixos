@@ -28,6 +28,24 @@ let
   };
 in
 {
+  xdg.configFile."Thunar/uca.xml".text = ''
+    <?xml version="1.0" encoding="UTF-8"?>
+    <actions>
+    <action>
+        <icon>image-crop</icon>
+        <name>Crop Wallpaper</name>
+        <submenu></submenu>
+        <unique-id>1700000000000000-1</unique-id>
+        <command>bash -c 'python3 "''${HOME}/.config/hypr/wallpaper-crop.py" %f'</command>
+        <description></description>
+        <range></range>
+        <patterns>*.jpg;*.jpeg;*.png</patterns>
+        <startup-notify>false</startup-notify>
+        <image-files/>
+    </action>
+    </actions>
+  '';
+
   xdg.configFile."Thunar/thunarrc".text = ''
     [Configuration]
     DefaultView=ThunarDetailsView
