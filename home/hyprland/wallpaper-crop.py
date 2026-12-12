@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
+import os
 import sys
 import subprocess
 import argparse
 from pathlib import Path
-from PySide6.QtWidgets import QApplication, QWidget, QMessageBox
+
+from PySide6.QtWidgets import QApplication, QWidget, QMessageBox, QDialog, QHBoxLayout, QPushButton
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QPainter, QPixmap, QColor, QPen
 
@@ -52,6 +54,40 @@ def is_output(path):
 def is_done(path):
     tag, _ = RATIOS[0]
     return (path.parent / f"{path.stem}_{tag}{path.suffix}").exists()
+
+class PickTypeDialog(QDialog):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Wallpaper Crop")
+        self.setWindowFlag(Qt.WindowType.Tool)
+        self.choice = None
+        layout = QHBoxLayout(self)
+        self._buttons = []
+        for label, value in [("File", "file"), ("Directory", "directory")]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked, v=value: self._select(v))
+            layout.addWidget(button)
+            self._buttons.append(button)
+        self.adjustSize()
+        self.setFixedSize(self.sizeHint())
+        self._buttons[0].setFocus()
+
+    def _select(self, value):
+        self.choice = value
+        self.accept()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Left, Qt.Key_Right):
+            focused = self.focusWidget()
+            index = self._buttons.index(focused) if focused in self._buttons else 0
+            next_index = (index + (1 if key == Qt.Key_Right else -1)) % len(self._buttons)
+            self._buttons[next_index].setFocus()
+        elif key == Qt.Key_Escape:
+            self.reject()
+        else:
+            super().keyPressEvent(event)
+
 
 def build_queue(source_path, recrop):
     if source_path.is_file():
@@ -263,18 +299,41 @@ class CropView(QWidget):
 
 
 parser = argparse.ArgumentParser(description="Wallpaper crop tool")
-parser.add_argument("path", help="Image file or directory")
+parser.add_argument("path", nargs="?", help="Image file or directory")
 parser.add_argument("--recrop", action="store_true",
                     help="Include images that have already been cropped")
-args         = parser.parse_args()
-queue        = build_queue(Path(args.path), args.recrop)
+args = parser.parse_args()
+app  = QApplication(sys.argv)
+
+if args.path:
+    source_path = Path(args.path)
+else:
+    type_dialog = PickTypeDialog()
+    if not type_dialog.exec():
+        sys.exit(0)
+
+    if type_dialog.choice == "file":
+        result = subprocess.run(
+            ["kdialog", "--getopenfilename", str(Path.home()),
+             "*.jpg *.jpeg *.png|Images"],
+            capture_output=True, text=True)
+    else:
+        result = subprocess.run(
+            ["kdialog", "--getexistingdirectory", str(Path.home())],
+            capture_output=True, text=True)
+
+    picked = result.stdout.strip()
+    if not picked:
+        sys.exit(0)
+    source_path = Path(picked)
+
+queue = build_queue(source_path, args.recrop)
 
 if not queue:
     print("No images to process.")
     sys.exit(0)
 
 print(f"{len(queue)} image(s) to process.")
-app    = QApplication(sys.argv)
 widget = CropView(queue)
 widget.show()
 sys.exit(app.exec())

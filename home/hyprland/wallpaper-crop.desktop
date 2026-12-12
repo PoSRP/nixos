@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper Crop
+Exec=bash -c 'python3 "${HOME}/.config/hypr/wallpaper-crop.py"'
+Icon=image-crop
+Categories=Graphics;
+Terminal=false

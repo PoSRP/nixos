@@ -21,5 +21,6 @@
       source = ./hyprland/wallpaper-crop.py;
       executable = true;
     };
+    ".local/share/applications/wallpaper-crop.desktop".source = ./hyprland/wallpaper-crop.desktop;
   };
 }
