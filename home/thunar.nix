@@ -43,6 +43,18 @@ in
         <startup-notify>false</startup-notify>
         <image-files/>
     </action>
+    <action>
+        <icon>archive-extract</icon>
+        <name>Extract Here</name>
+        <submenu></submenu>
+        <unique-id>1700000000000000-2</unique-id>
+        <command>bash -c '"''${HOME}/.local/share/thunar/extract-here.sh" %f'</command>
+        <description></description>
+        <range></range>
+        <patterns>*.zip;*.tar;*.tar.gz;*.tar.bz2;*.tar.xz;*.tar.zst;*.tgz;*.tbz2;*.7z;*.rar</patterns>
+        <startup-notify>false</startup-notify>
+        <other-files/>
+    </action>
     </actions>
   '';
 
@@ -61,6 +73,8 @@ in
     file:///mnt/images Images
     file:///mnt/videos Videos
   '';
+
+  home.file.".local/share/thunar/extract-here.sh" = { source = ./thunar/extract-here.sh; executable = true; };
 
   xdg.dataFile."thumbnailers/raw.thumbnailer".text = ''
     [Thumbnailer Entry]
