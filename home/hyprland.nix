@@ -22,5 +22,6 @@
       executable = true;
     };
     ".local/share/applications/wallpaper-crop.desktop".source = ./hyprland/wallpaper-crop.desktop;
+    ".local/share/applications/micro.desktop".source = ./micro.desktop;
   };
 }
