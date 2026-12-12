@@ -55,6 +55,32 @@ in
         <startup-notify>false</startup-notify>
         <other-files/>
     </action>
+    <action>
+        <icon>archive-insert</icon>
+        <name>Create tar.gz Archive</name>
+        <submenu></submenu>
+        <unique-id>1700000000000000-3</unique-id>
+        <command>bash -c '"''${HOME}/.local/share/thunar/create-tgz.sh" %F'</command>
+        <description></description>
+        <range></range>
+        <patterns>*</patterns>
+        <startup-notify>false</startup-notify>
+        <other-files/>
+        <directories/>
+    </action>
+    <action>
+        <icon>archive-insert</icon>
+        <name>Create zip Archive</name>
+        <submenu></submenu>
+        <unique-id>1700000000000000-4</unique-id>
+        <command>bash -c '"''${HOME}/.local/share/thunar/create-zip.sh" %F'</command>
+        <description></description>
+        <range></range>
+        <patterns>*</patterns>
+        <startup-notify>false</startup-notify>
+        <other-files/>
+        <directories/>
+    </action>
     </actions>
   '';
 
@@ -75,6 +101,8 @@ in
   '';
 
   home.file.".local/share/thunar/extract-here.sh" = { source = ./thunar/extract-here.sh; executable = true; };
+  home.file.".local/share/thunar/create-tgz.sh" = { source = ./thunar/create-tgz.sh; executable = true; };
+  home.file.".local/share/thunar/create-zip.sh" = { source = ./thunar/create-zip.sh; executable = true; };
 
   xdg.dataFile."thumbnailers/raw.thumbnailer".text = ''
     [Thumbnailer Entry]
