@@ -2,6 +2,7 @@
 
 {
   imports = [
+    ./bin/bin.nix
     ./firefox.nix
     ./hyprland.nix
     ./kitty.nix
