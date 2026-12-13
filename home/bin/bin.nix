@@ -7,6 +7,10 @@
     export PATH="$HOME/.local/bin:$PATH"
   '';
 
+  programs.zsh.initContent = ''
+    compdef '_arguments "1:project dir:_files -/"' kicad_generate_exports
+  '';
+
   home.file.".local/bin/kicad_generate_exports" = {
     source = ./generate_kicad_exports;
     executable = true;
