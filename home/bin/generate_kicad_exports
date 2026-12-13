@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+#
+# kicad_generate_exports — generate the full export package for a KiCad
+# board project directory: interactive HTML BOM, gerbers + drill files, CSV
+# BOM, STEP 3D model, and a zip archive of all of the above.
+#
+# Usage: kicad_generate_exports <path-to-kicad-project-dir>
+#
+# Example: kicad_generate_exports ./eletronics/back/v0
+#
+# Output, all under <project-dir>/exports/:
+#   bom/ibom.html              interactive HTML BOM, one row per reference
+#   bom/<board>.csv            CSV BOM (requires a "PN" field on symbols)
+#   gerber/*.gbr, *.gbrjob     Gerbers, using the board's saved plot settings
+#   gerber/*.drl               PTH/NPTH drill files
+#   3dmodel/<board>.step       Full assembly STEP model
+#   <board>-<version>.zip      All of the above, zipped
+
+set -euo pipefail
+
+# -----------------------------------------------------------------------
+# Helpers
+# -----------------------------------------------------------------------
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+usage() {
+    die "Usage: kicad_generate_exports <path-to-kicad-project-dir>"
+}
+
+# Temp files registered here are removed on exit, whether or not they were
+# already moved into place (rm -f on a missing file is a no-op).
+CLEANUP_FILES=()
+cleanup() {
+    local f
+    for f in "${CLEANUP_FILES[@]:-}"; do
+        [ -n "$f" ] && rm -f "$f"
+    done
+}
+trap cleanup EXIT
+
+# -----------------------------------------------------------------------
+# Project discovery
+# -----------------------------------------------------------------------
+
+find_pcb_file() {
+    local project_dir="$1" pcb_file
+    pcb_file=$(find "$project_dir" -maxdepth 1 -iname "*.kicad_pcb" | head -1)
+    [ -n "$pcb_file" ] || die "No .kicad_pcb file found in $project_dir"
+    echo "$pcb_file"
+}
+
+# -----------------------------------------------------------------------
+# KiCad / pcbnew environment discovery
+#
+# generate_interactive_bom.py imports `pcbnew`, which only exists inside
+# KiCad's own bundled Python (site-packages), not system python3. We locate
+# that directory from whichever kicad-cli is actually on PATH right now, so
+# this keeps working across KiCad/Nix upgrades without a hardcoded store
+# path.
+# -----------------------------------------------------------------------
+
+find_kicad_version() {
+    local kicad_cli_real kicad_pkg_dir
+    kicad_cli_real=$(readlink -f "$(command -v kicad-cli)") || die "kicad-cli not found on PATH"
+    kicad_pkg_dir=$(dirname "$(dirname "$kicad_cli_real")")
+    basename "$kicad_pkg_dir" | sed -E 's/^[a-z0-9]+-kicad-//'
+}
+
+find_pcbnew_site_packages() {
+    local kicad_version="$1" kicad_base_dir pcbnew_py
+    kicad_base_dir=$(find /nix/store -maxdepth 1 -iname "*-kicad-base-${kicad_version}" | head -1)
+    [ -n "$kicad_base_dir" ] || die "Could not find kicad-base-${kicad_version} in the nix store (needed for the 'pcbnew' Python module)"
+
+    pcbnew_py=$(find "$kicad_base_dir" -name "pcbnew.py" | head -1)
+    [ -n "$pcbnew_py" ] || die "Could not find pcbnew.py under $kicad_base_dir"
+    dirname "$pcbnew_py"
+}
+
+find_ibom_script() {
+    local kicad_version="$1" kicad_major_minor ibom_script
+    kicad_major_minor=$(echo "$kicad_version" | cut -d. -f1-2)
+
+    ibom_script=$(find "$HOME/.local/share/kicad/$kicad_major_minor/3rdparty/plugins" \
+        -iname "generate_interactive_bom.py" -path "*org_openscopeproject_InteractiveHtmlBom*" 2>/dev/null | head -1)
+    if [ -z "$ibom_script" ]; then
+        ibom_script=$(find "$HOME/.local/share/kicad" \
+            -iname "generate_interactive_bom.py" -path "*/3rdparty/plugins/*" 2>/dev/null | sort -V | tail -1)
+    fi
+    [ -n "$ibom_script" ] || die "InteractiveHtmlBom plugin not found under ~/.local/share/kicad/*/3rdparty/plugins/"
+    echo "$ibom_script"
+}
+
+# -----------------------------------------------------------------------
+# Interactive HTML BOM
+# -----------------------------------------------------------------------
+
+generate_ibom() {
+    local pcb_file="$1" bom_dir="$2" pcbnew_site_packages="$3" ibom_script="$4" board_name="$5"
+    local ibom_plugin_dir ibom_html="$bom_dir/${board_name}-ibom.html"
+    ibom_plugin_dir=$(dirname "$ibom_script")
+
+    PYTHONPATH="$pcbnew_site_packages:$(dirname "$ibom_plugin_dir")" \
+    INTERACTIVE_HTML_BOM_NO_DISPLAY=1 \
+    python3 "$ibom_script" "$pcb_file" \
+        --no-browser \
+        --dest-dir "$bom_dir" \
+        --name-format "${board_name}-ibom" \
+        --show-fields "Reference,Value,Footprint,PN" \
+        --group-fields "Reference" \
+        --no-compression
+
+    strip_redundant_reference_column "$ibom_html"
+    echo "Wrote $ibom_html"
+}
+
+# "Reference" has to be in --group-fields AND --show-fields above for the
+# one-row-per-reference grouping to work at all (the plugin only collects
+# values for shown fields, so a group-field that isn't shown groups
+# everything into one bucket). That leaves a redundant "Reference" column
+# next to the plugin's always-present "References" column, so drop it here
+# as a separate post-processing step on the generated (uncompressed) HTML.
+strip_redundant_reference_column() {
+    local html_file="$1"
+    python3 - "$html_file" <<'PYEOF'
+import json, sys
+
+path = sys.argv[1]
+drop_field = "Reference"
+html = open(path).read()
+
+idx = html.index('var config = ') + len('var config = ')
+config, end = json.JSONDecoder().raw_decode(html, idx)
+
+if drop_field not in config["fields"]:
+    print(f"'{drop_field}' not in config.fields, nothing to do")
+    sys.exit(0)
+
+drop_index = config["fields"].index(drop_field)
+config["fields"].remove(drop_field)
+html = html[:idx] + json.dumps(config) + html[end:]
+
+idx2 = html.index('var pcbdata = ') + len('var pcbdata = ')
+data, end2 = json.JSONDecoder().raw_decode(html, idx2)
+for value in data["bom"]["fields"].values():
+    del value[drop_index]
+html = html[:idx2] + json.dumps(data) + html[end2:]
+
+open(path, 'w').write(html)
+print(f"Dropped redundant '{drop_field}' column")
+PYEOF
+}
+
+# -----------------------------------------------------------------------
+# Gerbers and drill files
+# -----------------------------------------------------------------------
+
+# --board-plot-params reuses whatever Gerber plot settings are already saved
+# in the board file, so this stays in sync with your KiCad plot dialog
+# defaults instead of freezing today's flags.
+generate_gerbers() {
+    local pcb_file="$1" gerber_dir="$2"
+    kicad-cli pcb export gerbers "$pcb_file" \
+        --output "$gerber_dir/" \
+        --layers "F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts" \
+        --board-plot-params
+}
+
+generate_drill() {
+    local pcb_file="$1" gerber_dir="$2"
+    kicad-cli pcb export drill "$pcb_file" \
+        --output "$gerber_dir/" \
+        --excellon-separate-th
+}
+
+# -----------------------------------------------------------------------
+# CSV BOM
+# -----------------------------------------------------------------------
+
+# PN (manufacturer part number) must exist as a real field on at least one
+# symbol in some sheet of the project. If it's missing, fail before touching
+# anything in exports/bom rather than silently writing a CSV with a blank
+# PN column.
+require_pn_field() {
+    local project_dir="$1"
+    grep -lq '(property "PN"' "$project_dir"/*.kicad_sch \
+        || die "No 'PN' field found on any symbol under $project_dir — aborting, no CSV BOM written."
+}
+
+generate_csv_bom() {
+    local sch_file="$1" bom_dir="$2" board_name="$3"
+    local csv_file="$bom_dir/${board_name}.csv"
+    local csv_tmp="$bom_dir/.${board_name}.csv.tmp"
+    CLEANUP_FILES+=("$csv_tmp")
+
+    kicad-cli sch export bom "$sch_file" \
+        --output "$csv_tmp" \
+        --fields "Reference,QUANTITY,Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,Datasheet,PN" \
+        --labels "Reference,Qty,Value,DNP,Exclude from BOM,Exclude from Board,Footprint,Datasheet,PN" \
+        --group-by "Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,PN" \
+        --sort-field "Reference" \
+        --ref-range-delimiter ""
+
+    mv "$csv_tmp" "$csv_file"
+    echo "Wrote $csv_file"
+}
+
+# -----------------------------------------------------------------------
+# STEP 3D model
+# -----------------------------------------------------------------------
+
+generate_step() {
+    local pcb_file="$1" step_dir="$2" board_name="$3"
+    local step_file="$step_dir/${board_name}.step"
+
+    kicad-cli pcb export step "$pcb_file" \
+        --output "$step_file" \
+        --force
+
+    echo "Wrote $step_file"
+}
+
+# -----------------------------------------------------------------------
+# Schematic PDF
+# -----------------------------------------------------------------------
+
+# No page-size flag is passed: kicad-cli always renders each sheet at its
+# own configured paper size, so this already follows whatever's set in the
+# project.
+generate_schematic_pdf() {
+    local sch_file="$1" schematic_dir="$2" board_name="$3"
+    local pdf_file="$schematic_dir/${board_name}.pdf"
+
+    kicad-cli sch export pdf "$sch_file" --output "$pdf_file"
+    echo "Wrote $pdf_file"
+}
+
+# -----------------------------------------------------------------------
+# Archive
+# -----------------------------------------------------------------------
+
+# The version comes from the project directory's own name (e.g.
+# ".../back/v0" -> "v0") and must look like a typical version/revision label
+# (v0, v1.2, rev-a, RevA, rev_1, ...). Anything else aborts before touching
+# the archive, rather than guessing or silently using a bad name.
+validate_version_label() {
+    local raw="$1" lower
+    lower=$(echo "$raw" | tr '[:upper:]' '[:lower:]')
+
+    if [[ "$lower" =~ ^(v|ver|version)[-_]?[0-9]+(\.[0-9]+)*$ ]] \
+        || [[ "$lower" =~ ^rev[-_]?[a-z0-9]+$ ]]; then
+        echo "$raw"
+    else
+        die "Parent directory '$raw' doesn't look like a version (expected e.g. v0, v1.2, rev-a, RevA) — aborting, no archive created."
+    fi
+}
+
+package_archive() {
+    local exports_dir="$1" board_name="$2" version="$3"
+    local zip_file="$exports_dir/${board_name}-${version}.zip"
+    local zip_tmp="$exports_dir/.${board_name}-${version}.zip.tmp"
+    CLEANUP_FILES+=("$zip_tmp")
+
+    (cd "$exports_dir" && zip -rq "$zip_tmp" bom gerber 3dmodel schematic)
+    mv "$zip_tmp" "$zip_file"
+    echo "Wrote $zip_file"
+}
+
+# -----------------------------------------------------------------------
+# Main
+# -----------------------------------------------------------------------
+
+main() {
+    [ $# -eq 1 ] || usage
+    local project_dir
+    project_dir=$(cd "$1" && pwd)
+
+    local pcb_file board_name
+    pcb_file=$(find_pcb_file "$project_dir")
+    board_name=$(basename "$pcb_file" .kicad_pcb)
+
+    local kicad_version pcbnew_site_packages ibom_script
+    kicad_version=$(find_kicad_version)
+    pcbnew_site_packages=$(find_pcbnew_site_packages "$kicad_version")
+    ibom_script=$(find_ibom_script "$kicad_version")
+
+    local exports_dir="$project_dir/exports"
+    local bom_dir="$exports_dir/bom"
+    local gerber_dir="$exports_dir/gerber"
+    local step_dir="$exports_dir/3dmodel"
+    local schematic_dir="$exports_dir/schematic"
+    mkdir -p "$bom_dir" "$gerber_dir" "$step_dir" "$schematic_dir"
+
+    generate_ibom "$pcb_file" "$bom_dir" "$pcbnew_site_packages" "$ibom_script" "$board_name"
+
+    generate_gerbers "$pcb_file" "$gerber_dir"
+    generate_drill "$pcb_file" "$gerber_dir"
+    echo "Wrote gerbers and drill files to $gerber_dir"
+
+    local sch_file="$project_dir/${board_name}.kicad_sch"
+    [ -f "$sch_file" ] || die "No root schematic found at $sch_file"
+
+    generate_schematic_pdf "$sch_file" "$schematic_dir" "$board_name"
+
+    require_pn_field "$project_dir"
+    generate_csv_bom "$sch_file" "$bom_dir" "$board_name"
+
+    generate_step "$pcb_file" "$step_dir" "$board_name"
+
+    local version
+    version=$(validate_version_label "$(basename "$project_dir")")
+    package_archive "$exports_dir" "$board_name" "$version"
+}
+
+main "$@"
