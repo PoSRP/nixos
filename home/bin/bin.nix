@@ -1,6 +1,8 @@
-{ ... }:
+{ config, ... }:
 
 {
+  home.sessionPath = [ "${config.home.homeDirectory}/.local/bin" ];
+
   programs.zsh.envExtra = ''
     export PATH="$HOME/.local/bin:$PATH"
   '';
