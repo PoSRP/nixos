@@ -17,11 +17,6 @@
       source = ./hyprland/lock-session.sh;
       executable = true;
     };
-    ".config/hypr/wallpaper-crop.py" = {
-      source = ./hyprland/wallpaper-crop.py;
-      executable = true;
-    };
-    ".local/share/applications/wallpaper-crop.desktop".source = ./hyprland/wallpaper-crop.desktop;
     ".local/share/applications/micro.desktop".source = ./micro.desktop;
   };
 }

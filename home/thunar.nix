@@ -9,7 +9,7 @@
         <name>Crop Wallpaper</name>
         <submenu></submenu>
         <unique-id>1700000000000000-1</unique-id>
-        <command>bash -c 'python3 "''${HOME}/.config/hypr/wallpaper-crop.py" %f'</command>
+        <command>wallpaper-crop %f</command>
         <description></description>
         <range></range>
         <patterns>*.jpg;*.jpeg;*.png</patterns>

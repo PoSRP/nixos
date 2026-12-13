@@ -2,6 +2,7 @@
 
 {
   imports = [
+    ./apps/apps.nix
     ./bin/bin.nix
     ./firefox.nix
     ./hyprland.nix
