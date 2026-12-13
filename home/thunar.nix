@@ -57,10 +57,20 @@
     </actions>
   '';
 
-  xdg.configFile."Thunar/thunarrc".text = ''
-    [Configuration]
-    DefaultView=ThunarDetailsView
-  '';
+  home.packages = [ pkgs.xfconf ];
+
+  systemd.user.services.xfconfd = {
+    Unit = {
+      Description = "Xfconf settings daemon";
+      After = [ "graphical-session.target" ];
+    };
+    Service = {
+      ExecStart = "${pkgs.xfconf}/lib/xfce4/xfconf/xfconfd";
+      Restart = "on-failure";
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
 
   xdg.configFile."gtk-3.0/bookmarks".text = ''
     file:///home/${username}/Downloads Downloads
