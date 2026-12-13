@@ -8,7 +8,7 @@
   '';
 
   home.file.".local/bin/kicad_generate_exports" = {
-    source = ./generate_kicad_exports;
+    source = ./kicad_generate_exports;
     executable = true;
   };
 }
