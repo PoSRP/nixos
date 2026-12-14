@@ -1,5 +1,13 @@
 { pkgs, lib, ... }:
 {
+  home.file.".local/bin/kicad" = {
+    text = ''
+      #!/bin/sh
+      exec env GDK_BACKEND=x11 ${pkgs.kicad}/bin/kicad "$@"
+    '';
+    executable = true;
+  };
+
   home.activation.kicadConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     config_dir="$HOME/.config/kicad/10.0"
     kicad_libs="$HOME/workspace/kicad-libs"
