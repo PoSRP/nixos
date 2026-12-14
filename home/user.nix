@@ -4,6 +4,7 @@
   imports = [
     ./apps/apps.nix
     ./bin/bin.nix
+    ./kicad.nix
     ./firefox.nix
     ./hyprland.nix
     ./kitty.nix
