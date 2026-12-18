@@ -14,7 +14,9 @@
 #   gerber/*.gbr, *.gbrjob     Gerbers, using the board's saved plot settings
 #   gerber/*.drl               PTH/NPTH drill files
 #   3dmodel/<board>.step       Full assembly STEP model
-#   <board>-<version>.zip      All of the above, zipped
+#   test/<board>.ipc               IPC-D-356 netlist file
+#   test/<board>-testpoints.csv    Test points: ref, net, x, y, side, pad size
+#   <board>-<version>.zip          All of the above, zipped
 
 set -euo pipefail
 
@@ -239,6 +241,85 @@ generate_schematic_pdf() {
 }
 
 # -----------------------------------------------------------------------
+# Test point export (IPC-D-356 + CSV)
+# -----------------------------------------------------------------------
+
+generate_ipc() {
+    local pcb_file="$1" test_dir="$2" board_name="$3"
+    kicad-cli pcb export ipcd356 "$pcb_file" --output "$test_dir/${board_name}.ipc"
+    echo "Wrote $test_dir/${board_name}.ipc"
+}
+
+# Test point list: every TP* reference in the IPC-D-356 file, with its
+# access side (A00 = through-hole, A01 = top, A0n = bottom copper layer).
+#
+# The IPC file truncates or aliases long net names (NNAME records) and
+# upper-cases short ones, so names are resolved back to the exact spelling
+# used on the board.
+generate_testpoint_csv() {
+    local ipc_file="$1" test_dir="$2" board_name="$3"
+    local csv_file="$test_dir/${board_name}-testpoints.csv"
+
+    python3 - "$ipc_file" "$csv_file" <<'PYEOF'
+import csv, re, sys
+
+ipc_file, csv_file = sys.argv[1], sys.argv[2]
+
+# KiCad IPC-D-356 field layout (0-indexed):
+#   0-2   record type (317 = through-hole, 327 = SMT)
+#   3-19  net name (17 chars, left-justified)
+#   20-25 reference designator (6 chars)
+#   38    'A' access-code prefix
+#   39-40 access code (00=both, 01=top, 0n=bottom)
+#   41    'X', followed by sign+6-digit X coordinate
+#   ...   'Y' coord, 'X' pad width, 'Y' pad height, 'R' rotation
+
+aliases = {}
+records = []
+
+with open(ipc_file) as f:
+    for line in f:
+        line = line.rstrip('\n')
+        if not line:
+            continue
+        # NNAME alias: "P  NNAME<short> <full board name>"
+        m = re.match(r'^P  NNAME(\S+)\s+(.+)', line)
+        if m:
+            aliases[m.group(1)] = m.group(2).strip()
+            continue
+        if len(line) >= 3 and line[:3] in ('317', '327'):
+            records.append(line)
+
+rows = []
+for line in records:
+    net = line[3:20].strip()
+    ref = line[20:26].strip()
+    if not ref.startswith('TP'):
+        continue
+    net = aliases.get(net, net)
+    m = re.search(r'A(\d{2})X([-+]\d+)Y([-+]\d+)X(\d+)Y(\d+)R(\d+)', line)
+    if not m:
+        continue
+    access, x, y, sx, sy, _rot = m.groups()
+    rows.append((ref, net, int(x), int(y),
+                 {'00': 'both', '01': 'top'}.get(access, 'bottom'),
+                 int(sx), int(sy)))
+
+rows.sort(key=lambda r: (int(re.search(r'\d+', r[0]).group()), r[0]))
+
+with open(csv_file, 'w', newline='') as f:
+    w = csv.writer(f)
+    w.writerow(['Ref', 'Net', 'X', 'Y', 'Side', 'Pad X', 'Pad Y'])
+    for row in rows:
+        w.writerow(row)
+
+print(f"{len(rows)} test points")
+PYEOF
+
+    echo "Wrote $csv_file"
+}
+
+# -----------------------------------------------------------------------
 # Archive
 # -----------------------------------------------------------------------
 
@@ -264,7 +345,7 @@ package_archive() {
     local zip_tmp="$exports_dir/.${board_name}-${version}.zip.tmp"
     CLEANUP_FILES+=("$zip_tmp")
 
-    (cd "$exports_dir" && zip -rq "$zip_tmp" bom gerber 3dmodel schematic)
+    (cd "$exports_dir" && zip -rq "$zip_tmp" bom gerber 3dmodel schematic test)
     mv "$zip_tmp" "$zip_file"
     echo "Wrote $zip_file"
 }
@@ -292,7 +373,8 @@ main() {
     local gerber_dir="$exports_dir/gerber"
     local step_dir="$exports_dir/3dmodel"
     local schematic_dir="$exports_dir/schematic"
-    mkdir -p "$bom_dir" "$gerber_dir" "$step_dir" "$schematic_dir"
+    local test_dir="$exports_dir/test"
+    mkdir -p "$bom_dir" "$gerber_dir" "$step_dir" "$schematic_dir" "$test_dir"
 
     generate_ibom "$pcb_file" "$bom_dir" "$pcbnew_site_packages" "$ibom_script" "$board_name"
 
@@ -309,6 +391,9 @@ main() {
     generate_csv_bom "$sch_file" "$bom_dir" "$board_name"
 
     generate_step "$pcb_file" "$step_dir" "$board_name"
+
+    generate_ipc "$pcb_file" "$test_dir" "$board_name"
+    generate_testpoint_csv "$test_dir/${board_name}.ipc" "$test_dir" "$board_name"
 
     local version
     version=$(validate_version_label "$(basename "$project_dir")")
