@@ -16,6 +16,8 @@
 #   3dmodel/<board>.step       Full assembly STEP model
 #   test/<board>.ipc               IPC-D-356 netlist file
 #   test/<board>-testpoints.csv    Test points: ref, net, x, y, side, pad size
+#   render/<board>-top.png         3D render, top side
+#   render/<board>-bottom.png      3D render, bottom side
 #   <board>-<version>.zip          All of the above, zipped
 
 set -euo pipefail
@@ -320,6 +322,22 @@ PYEOF
 }
 
 # -----------------------------------------------------------------------
+# 3D renders
+# -----------------------------------------------------------------------
+
+generate_renders() {
+    local pcb_file="$1" render_dir="$2" board_name="$3"
+    for side in top bottom; do
+        kicad-cli pcb render "$pcb_file" \
+            --output "$render_dir/${board_name}-${side}.png" \
+            --side "$side" \
+            --quality user \
+            --perspective
+        echo "Wrote $render_dir/${board_name}-${side}.png"
+    done
+}
+
+# -----------------------------------------------------------------------
 # Archive
 # -----------------------------------------------------------------------
 
@@ -345,7 +363,7 @@ package_archive() {
     local zip_tmp="$exports_dir/.${board_name}-${version}.zip.tmp"
     CLEANUP_FILES+=("$zip_tmp")
 
-    (cd "$exports_dir" && zip -rq "$zip_tmp" bom gerber 3dmodel schematic test)
+    (cd "$exports_dir" && zip -rq "$zip_tmp" bom gerber 3dmodel schematic test render)
     mv "$zip_tmp" "$zip_file"
     echo "Wrote $zip_file"
 }
@@ -374,7 +392,8 @@ main() {
     local step_dir="$exports_dir/3dmodel"
     local schematic_dir="$exports_dir/schematic"
     local test_dir="$exports_dir/test"
-    mkdir -p "$bom_dir" "$gerber_dir" "$step_dir" "$schematic_dir" "$test_dir"
+    local render_dir="$exports_dir/render"
+    mkdir -p "$bom_dir" "$gerber_dir" "$step_dir" "$schematic_dir" "$test_dir" "$render_dir"
 
     generate_ibom "$pcb_file" "$bom_dir" "$pcbnew_site_packages" "$ibom_script" "$board_name"
 
@@ -391,6 +410,8 @@ main() {
     generate_csv_bom "$sch_file" "$bom_dir" "$board_name"
 
     generate_step "$pcb_file" "$step_dir" "$board_name"
+
+    generate_renders "$pcb_file" "$render_dir" "$board_name"
 
     generate_ipc "$pcb_file" "$test_dir" "$board_name"
     generate_testpoint_csv "$test_dir/${board_name}.ipc" "$test_dir" "$board_name"
