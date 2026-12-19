@@ -15,7 +15,7 @@
 #   gerber/*.drl               PTH/NPTH drill files
 #   3dmodel/<board>.step       Full assembly STEP model
 #   test/<board>.ipc               IPC-D-356 netlist file
-#   test/<board>-testpoints.csv    Test points: ref, net, x, y, side, pad size
+#   test/<board>-testpoints.csv    Test points: ref, net, x, y, side, pad size (mm)
 #   render/<board>-top.png         3D render, top side
 #   render/<board>-bottom.png      3D render, bottom side
 #   <board>-<version>.zip          All of the above, zipped
@@ -246,78 +246,127 @@ generate_schematic_pdf() {
 # Test point export (IPC-D-356 + CSV)
 # -----------------------------------------------------------------------
 
+# Test point coordinates are relative to the board's aux (drill/place)
+# origin. Without one, the IPC-D-356 export silently falls back to the page
+# origin, which is meaningless to a test jig, so refuse to export instead.
+require_aux_origin() {
+    local pcb_file="$1"
+    grep -q '(aux_axis_origin ' "$pcb_file" \
+        || die "No drill/place (aux) origin set in $pcb_file — set it with Place > Drill/Place File Origin. Test point files not written."
+}
+
+# Standard IPC-D-356 netlist, for fixture houses and tools that read it.
 generate_ipc() {
     local pcb_file="$1" test_dir="$2" board_name="$3"
     kicad-cli pcb export ipcd356 "$pcb_file" --output "$test_dir/${board_name}.ipc"
     echo "Wrote $test_dir/${board_name}.ipc"
 }
 
-# Test point list: every TP* reference in the IPC-D-356 file, with its
-# access side (A00 = through-hole, A01 = top, A0n = bottom copper layer).
+# Test point list: one row per pad of every TP* footprint, read directly from
+# the .kicad_pcb so positions, sizes and net names are exact (the IPC-D-356
+# file stores 0.0001 in units and upper-cases short net names).
 #
-# The IPC file truncates or aliases long net names (NNAME records) and
-# upper-cases short ones, so names are resolved back to the exact spelling
-# used on the board.
+#   X/Y   pad centre in mm from the aux origin, Y positive upwards (as in
+#         IPC-D-356, so the two files agree)
+#   Side  top / bottom from the footprint's layer, both for through-hole pads
+#   Pad   pad size in mm as oriented on the board
 generate_testpoint_csv() {
-    local ipc_file="$1" test_dir="$2" board_name="$3"
+    local pcb_file="$1" test_dir="$2" board_name="$3"
     local csv_file="$test_dir/${board_name}-testpoints.csv"
+    local csv_tmp="$test_dir/.${board_name}-testpoints.csv.tmp"
+    CLEANUP_FILES+=("$csv_tmp")
 
-    python3 - "$ipc_file" "$csv_file" <<'PYEOF'
-import csv, re, sys
+    python3 - "$pcb_file" "$csv_tmp" <<'PYEOF'
+import csv, math, re, sys
 
-ipc_file, csv_file = sys.argv[1], sys.argv[2]
+pcb_file, csv_file = sys.argv[1:3]
 
-# KiCad IPC-D-356 field layout (0-indexed):
-#   0-2   record type (317 = through-hole, 327 = SMT)
-#   3-19  net name (17 chars, left-justified)
-#   20-25 reference designator (6 chars)
-#   38    'A' access-code prefix
-#   39-40 access code (00=both, 01=top, 0n=bottom)
-#   41    'X', followed by sign+6-digit X coordinate
-#   ...   'Y' coord, 'X' pad width, 'Y' pad height, 'R' rotation
+# Minimal s-expression reader for the .kicad_pcb file.
+def parse(text):
+    stack = [[]]
+    for m in re.finditer(r'\(|\)|"(?:[^"\\]|\\.)*"|[^\s()]+', text):
+        tok = m.group()
+        if tok == '(':
+            stack.append([])
+        elif tok == ')':
+            node = stack.pop()
+            stack[-1].append(node)
+        elif tok[0] == '"':
+            stack[-1].append(re.sub(r'\\(.)', r'\1', tok[1:-1]))
+        else:
+            stack[-1].append(tok)
+    return stack[0][0]
 
-aliases = {}
-records = []
+def children(node, key):
+    return [c for c in node if isinstance(c, list) and c and c[0] == key]
 
-with open(ipc_file) as f:
-    for line in f:
-        line = line.rstrip('\n')
-        if not line:
-            continue
-        # NNAME alias: "P  NNAME<short> <full board name>"
-        m = re.match(r'^P  NNAME(\S+)\s+(.+)', line)
-        if m:
-            aliases[m.group(1)] = m.group(2).strip()
-            continue
-        if len(line) >= 3 and line[:3] in ('317', '327'):
-            records.append(line)
+def child(node, key):
+    found = children(node, key)
+    return found[0] if found else None
+
+board = parse(open(pcb_file).read())
+
+origin = child(child(board, 'setup') or [], 'aux_axis_origin')
+if not origin:
+    sys.exit(f"No aux origin in {pcb_file}")
+ox, oy = float(origin[1]), float(origin[2])
+
+def reference(fp):
+    for p in children(fp, 'property'):
+        if p[1] == 'Reference':
+            return p[2]
+    for t in children(fp, 'fp_text'):          # boards saved before KiCad 8
+        if t[1] == 'reference':
+            return t[2]
+    sys.exit(f"Footprint without a reference: {fp[1]}")
 
 rows = []
-for line in records:
-    net = line[3:20].strip()
-    ref = line[20:26].strip()
-    if not ref.startswith('TP'):
+for fp in children(board, 'footprint'):
+    ref = reference(fp)
+    if not re.fullmatch(r'TP\d+', ref):
         continue
-    net = aliases.get(net, net)
-    m = re.search(r'A(\d{2})X([-+]\d+)Y([-+]\d+)X(\d+)Y(\d+)R(\d+)', line)
-    if not m:
-        continue
-    access, x, y, sx, sy, _rot = m.groups()
-    rows.append((ref, net, int(x), int(y),
-                 {'00': 'both', '01': 'top'}.get(access, 'bottom'),
-                 int(sx), int(sy)))
+    at = child(fp, 'at')
+    fx, fy = float(at[1]), float(at[2])
+    frot = math.radians(float(at[3]) if len(at) > 3 else 0.0)
+    layer = child(fp, 'layer')[1]
+    if layer not in ('F.Cu', 'B.Cu'):
+        sys.exit(f"{ref}: unexpected footprint layer {layer}")
+    fp_side = 'top' if layer == 'F.Cu' else 'bottom'
 
-rows.sort(key=lambda r: (int(re.search(r'\d+', r[0]).group()), r[0]))
+    for pad in children(fp, 'pad'):
+        kind = pad[2]
+        if kind == 'np_thru_hole':
+            continue
+        # Pad position is local to the footprint (KiCad rotates CCW with Y
+        # pointing down); the pad's own angle is already absolute.
+        pat = child(pad, 'at')
+        px, py = float(pat[1]), float(pat[2])
+        prot = float(pat[3]) if len(pat) > 3 else 0.0
+        x = fx + px * math.cos(frot) + py * math.sin(frot)
+        y = fy - px * math.sin(frot) + py * math.cos(frot)
+
+        w, h = (float(v) for v in child(pad, 'size')[1:3])
+        if round(prot) % 180 == 90:
+            w, h = h, w
+        elif round(prot) % 90 != 0:
+            sys.exit(f"{ref} pad {pad[1]}: rotation {prot}° isn't a multiple of 90°, pad size can't be given as X/Y")
+
+        net = child(pad, 'net')
+        rows.append((ref, net[-1] if net else '', x - ox, -(y - oy),
+                     'both' if kind == 'thru_hole' else fp_side, w, h))
+
+rows.sort(key=lambda r: int(r[0][2:]))
 
 with open(csv_file, 'w', newline='') as f:
     w = csv.writer(f)
-    w.writerow(['Ref', 'Net', 'X', 'Y', 'Side', 'Pad X', 'Pad Y'])
-    for row in rows:
-        w.writerow(row)
+    w.writerow(['Ref', 'Net', 'X (mm)', 'Y (mm)', 'Side', 'Pad X (mm)', 'Pad Y (mm)'])
+    for ref, net, x, y, side, pw, ph in rows:
+        w.writerow([ref, net, f"{x:.3f}", f"{y:.3f}", side, f"{pw:.3f}", f"{ph:.3f}"])
 
 print(f"{len(rows)} test points")
 PYEOF
 
+    mv "$csv_tmp" "$csv_file"
     echo "Wrote $csv_file"
 }
 
@@ -413,8 +462,9 @@ main() {
 
     generate_renders "$pcb_file" "$render_dir" "$board_name"
 
+    require_aux_origin "$pcb_file"
     generate_ipc "$pcb_file" "$test_dir" "$board_name"
-    generate_testpoint_csv "$test_dir/${board_name}.ipc" "$test_dir" "$board_name"
+    generate_testpoint_csv "$pcb_file" "$test_dir" "$board_name"
 
     local version
     version=$(validate_version_label "$(basename "$project_dir")")
