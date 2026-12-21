@@ -31,6 +31,15 @@ printf '%s %s %s %s\n' "$iface" "$rx" "$tx" "$now" > "$TMPFILE"
 
 fmt_iec() { numfmt --to=iec-i --suffix=B --format='%.2f' "$1"; }
 
+fmt_rate() {
+    local n=$1
+    if   (( n >= 1000000000 )); then printf "%03dG" $(( n / 1000000000 ))
+    elif (( n >= 1000000 ));    then printf "%03dM" $(( n / 1000000 ))
+    elif (( n >= 1000 ));       then printf "%03dk" $(( n / 1000 ))
+    else                             printf "%03db" "$n"
+    fi
+}
+
 session_rx_h=$(fmt_iec "$rx")
 session_tx_h=$(fmt_iec "$tx")
 rate_rx_h=$(numfmt --to=si --suffix=bit/s --format='%.1f' "$((rate_rx * 8))")
@@ -76,6 +85,10 @@ if command -v vnstat >/dev/null 2>&1; then
             "$(fmt_iec "$last30")" "$(fmt_iec "$month")")
     fi
 fi
+
+rate_rx_c=$(fmt_rate "$rate_rx")
+rate_tx_c=$(fmt_rate "$rate_tx")
+text="$text ↑${rate_tx_c} ↓${rate_rx_c}"
 
 tooltip=$(printf "↑%s ↓%s\nSession: ↑%s ↓%s\n%s: %s%s" \
     "$rate_tx_h" "$rate_rx_h" \
