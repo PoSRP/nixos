@@ -374,15 +374,152 @@ PYEOF
 # 3D renders
 # -----------------------------------------------------------------------
 
+# kicad-cli has no zoom-to-fit: at zoom 1 it scales the board's longest side
+# to roughly the image height, whatever the canvas aspect, so a long, narrow
+# board ends up as a small strip in a mostly empty frame. Components that
+# overhang the outline and the perspective projection mean the outline alone
+# can't predict the framing either.
+#
+# So the framing is measured from quick basic-quality probe renders, using the
+# extent of their non-transparent pixels:
+#   1. A square canvas, zoomed out far enough that nothing can clip, gives
+#      the canvas aspect and a first zoom estimate (aimed slightly low).
+#   2. Two probes at the estimated canvas and zoom measure the real fill and
+#      correct the canvas height and zoom. This absorbs kicad-cli trimming
+#      the output size and the perspective not scaling linearly with zoom.
+RENDER_LONG_SIDE=1600   # px, long side of the final image
+RENDER_FILL=0.94        # fraction of the frame the board should fill
+
+# Prints "<image width> <image height> <half width> <half height>" of the
+# rendered board in px, measured from the image centre (zoom pivots on the
+# centre, so the larger side on each axis is what can clip).
+render_extent() {
+    local pcb_file="$1" side="$2" probe="$3" width="$4" height="$5" zoom="$6"
+
+    kicad-cli pcb render "$pcb_file" \
+        --output "$probe" \
+        --side "$side" \
+        --width "$width" --height "$height" \
+        --zoom "$zoom" \
+        --quality basic \
+        --background transparent \
+        --perspective >/dev/null
+
+    python3 - "$probe" <<'PYEOF'
+import struct, sys, zlib
+
+# Minimal PNG reader: 8-bit RGBA, non-interlaced, as written by kicad-cli.
+data = open(sys.argv[1], 'rb').read()
+pos, idat = 8, b''
+while pos < len(data):
+    length, kind = struct.unpack('>I4s', data[pos:pos + 8])
+    chunk = data[pos + 8:pos + 8 + length]
+    pos += 12 + length
+    if kind == b'IHDR':
+        width, height, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', chunk)
+    elif kind == b'IDAT':
+        idat += chunk
+if (depth, colour, interlace) != (8, 6, 0):
+    sys.exit(f"Unexpected probe render format (depth {depth}, colour type {colour}, interlace {interlace})")
+
+raw = zlib.decompress(idat)
+stride = width * 4
+prev = bytearray(stride)
+left, top, right, bottom = width, height, -1, -1
+for y in range(height):
+    ftype = raw[y * (stride + 1)]
+    line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+    for x in range(stride):
+        a = line[x - 4] if x >= 4 else 0
+        b = prev[x]
+        c = prev[x - 4] if x >= 4 else 0
+        if ftype == 1:
+            line[x] = (line[x] + a) & 255
+        elif ftype == 2:
+            line[x] = (line[x] + b) & 255
+        elif ftype == 3:
+            line[x] = (line[x] + (a + b) // 2) & 255
+        elif ftype == 4:
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+    opaque = [i for i, alpha in enumerate(line[3::4]) if alpha > 8]
+    if opaque:
+        top = min(top, y)
+        bottom = y
+        left = min(left, opaque[0])
+        right = max(right, opaque[-1])
+    prev = line
+
+if right < 0:
+    sys.exit("Probe render is empty, can't frame the board")
+if left == 0 or top == 0 or right == width - 1 or bottom == height - 1:
+    sys.exit("Board touches the edge of the probe render, can't frame it reliably")
+
+cx, cy = (width - 1) / 2, (height - 1) / 2
+print(width, height, max(cx - left, right - cx), max(cy - top, bottom - cy))
+PYEOF
+}
+
+# Prints "<width> <height> <zoom>" for the full-quality render of one side.
+render_framing() {
+    local pcb_file="$1" side="$2" probe="$3"
+    local probe_zoom=0.6 img_w img_h half_w half_h width height zoom
+
+    # 1. Square, zoomed-out probe: aspect and a first zoom estimate, aimed
+    #    10 % low so the next probe can't clip.
+    read -r img_w img_h half_w half_h < <(render_extent "$pcb_file" "$side" "$probe" 1000 1000 "$probe_zoom") \
+        || return 1
+    read -r width height zoom < <(python3 -c '
+import sys
+img_h, half_w, half_h, probe_zoom, long_side, fill = map(float, sys.argv[1:])
+if half_w >= half_h:
+    w, h = long_side, round(long_side * half_h / half_w)
+else:
+    w, h = round(long_side * half_w / half_h), long_side
+print(int(w), int(h), f"{0.9 * fill * probe_zoom * img_h / (2 * half_h):.4f}")
+' "$img_h" "$half_w" "$half_h" "$probe_zoom" "$RENDER_LONG_SIDE" "$RENDER_FILL") || return 1
+
+    # 2. Probe at the estimated canvas and zoom and correct both, twice.
+    #    Rendered size scales with zoom x image height, so the zoom that gives
+    #    the wanted fill doesn't depend on the short side; the short side is
+    #    then set so the other axis fills the same fraction. It's corrected
+    #    as a pixel delta on the request, since kicad-cli trims the output a
+    #    little below the requested size.
+    local pass
+    for pass in 1 2; do
+        read -r img_w img_h half_w half_h < <(render_extent "$pcb_file" "$side" "$probe" "$width" "$height" "$zoom") \
+            || return 1
+        read -r width height zoom < <(python3 -c '
+import sys
+width, height, img_w, img_h, half_w, half_h, zoom, fill = map(float, sys.argv[1:])
+if width >= height:
+    height += img_w * half_h / half_w - img_h   # landscape: keep the width
+else:
+    width += img_h * half_w / half_h - img_w    # portrait: keep the height
+print(round(width), round(height), f"{zoom * fill * img_h / (2 * half_h):.4f}")
+' "$width" "$height" "$img_w" "$img_h" "$half_w" "$half_h" "$zoom" "$RENDER_FILL") || return 1
+    done
+    echo "$width" "$height" "$zoom"
+}
+
 generate_renders() {
     local pcb_file="$1" render_dir="$2" board_name="$3"
+    local side width height zoom probe
+    # Created here rather than in render_framing, which runs in a subshell
+    # where adding to CLEANUP_FILES wouldn't reach the exit trap.
+    probe=$(mktemp --suffix=.png)
+    CLEANUP_FILES+=("$probe")
     for side in top bottom; do
+        read -r width height zoom < <(render_framing "$pcb_file" "$side" "$probe") \
+            || die "Could not work out the render framing for the $side side"
         kicad-cli pcb render "$pcb_file" \
             --output "$render_dir/${board_name}-${side}.png" \
             --side "$side" \
+            --width "$width" --height "$height" \
+            --zoom "$zoom" \
             --quality user \
             --perspective
-        echo "Wrote $render_dir/${board_name}-${side}.png"
+        echo "Wrote $render_dir/${board_name}-${side}.png (${width}x${height}, zoom $zoom)"
     done
 }
 
