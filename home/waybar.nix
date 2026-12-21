@@ -4,6 +4,10 @@
   home.file = {
     ".config/waybar/config".source = ./waybar/config;
     ".config/waybar/style.css".source = ./waybar/style.css;
+    ".config/waybar/cpu.sh" = {
+      source = ./waybar/cpu.sh;
+      executable = true;
+    };
     ".config/waybar/disk.sh" = {
       source = ./waybar/disk.sh;
       executable = true;

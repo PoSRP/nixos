@@ -11,7 +11,7 @@
   "modules-center": [
   ],
   "modules-right": [
-    "cpu",
+    "custom/cpu",
     "memory",
     "custom/disk",
     "pulseaudio",
@@ -37,10 +37,10 @@
     "on-click": "gsimplecal",
     "on-click-right": "thunderbird"
   },
-  "cpu": {
-    "format": "{usage}%",
+  "custom/cpu": {
+    "exec": "~/.config/waybar/cpu.sh",
     "interval": 2,
-    "tooltip-format": "Average: {usage}%\nCore  0: {core0}%\nCore  1: {core1}%\nCore  2: {core2}%\nCore  3: {core3}%\nCore  4: {core4}%\nCore  5: {core5}%\nCore  6: {core6}%\nCore  7: {core7}%\nCore  8: {core8}%\nCore  9: {core9}%\nCore 10: {core10}%\nCore 11: {core11}%\nCore 12: {core12}%\nCore 13: {core13}%\nCore 14: {core14}%\nCore 15: {core15}%",
+    "return-type": "json",
     "on-click": "kitty --title 'System Monitor' btop"
   },
   "memory": {
