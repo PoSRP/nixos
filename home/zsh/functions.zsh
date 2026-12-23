@@ -4,7 +4,8 @@ claude_wsp() {
 
   if (( $#sessions )); then
     local session_id="${${sessions[1]##*/}%.jsonl}"
-    claude --resume "$session_id"
+    local effort=$(jq -r 'select(.type=="assistant") | .effort // empty' "${sessions[1]}" | tail -n 1)
+    claude --resume "$session_id" ${effort:+--effort=$effort}
   else
     claude
   fi
