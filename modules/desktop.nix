@@ -247,6 +247,7 @@
       pyside6
       scipy
       shapely
+      pyserial
     ]))
     clang-tools
     cmake
