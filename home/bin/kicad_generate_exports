@@ -113,7 +113,7 @@ generate_ibom() {
         --no-browser \
         --dest-dir "$bom_dir" \
         --name-format "${board_name}-ibom" \
-        --show-fields "Reference,Value,Footprint,PN" \
+        --show-fields "Reference,Value,Footprint,PN,Note" \
         --group-fields "Reference" \
         --no-compression
 
@@ -202,9 +202,9 @@ generate_csv_bom() {
 
     kicad-cli sch export bom "$sch_file" \
         --output "$csv_tmp" \
-        --fields "Reference,QUANTITY,Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,Datasheet,PN" \
-        --labels "Reference,Qty,Value,DNP,Exclude from BOM,Exclude from Board,Footprint,Datasheet,PN" \
-        --group-by "Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,PN" \
+        --fields "Reference,QUANTITY,Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,Datasheet,PN,Note" \
+        --labels "Reference,Qty,Value,DNP,Exclude from BOM,Exclude from Board,Footprint,Datasheet,PN,Note" \
+        --group-by "Value,DNP,EXCLUDE_FROM_BOM,EXCLUDE_FROM_BOARD,Footprint,PN,Note" \
         --sort-field "Reference" \
         --ref-range-delimiter ""
 
